@@ -10,6 +10,20 @@ Eu criei a Iframe Shot para salvar esse conteúdo e estudar com calma: revisar, 
 
 > Use para o seu estudo pessoal. Respeite os direitos autorais e os termos de uso do conteúdo que você captura.
 
+## Exemplo de caso de uso: AWS Academy
+
+Eu estudo pelo **AWS Academy Cloud Foundations**, que roda no Canvas. Cada módulo tem um *Student Guide* que abre dentro de um iframe com rolagem própria, então eu não conseguia salvar nem imprimir o conteúdo inteiro para revisar.
+
+Com a Iframe Shot o fluxo ficou assim:
+
+1. Abro o módulo no Canvas e espero o guia carregar.
+2. Clico em **Capturar área com rolagem**. A extensão acha sozinha o iframe do guia e vai rolando e tirando os prints.
+3. No fim baixo o PDF do módulo e uso nos meus estudos: leio offline, faço anotações e coloco no NotebookLM para gerar resumos e perguntas de revisão.
+
+Fiz isso para os módulos do curso, um PDF por módulo, só para estudo pessoal. Os PDFs não são compartilhados, porque o material é da AWS.
+
+> Este projeto não tem nenhuma relação com a AWS nem com a Instructure (Canvas). Os nomes são citados só como exemplo de uso.
+
 ## Instalação
 
 1. Baixe o `iframe-shot-dist.zip` na página de [Releases](../../releases) e descompacte numa pasta fixa (ex.: `C:\Extensoes\iframe-shot`). Não apague a pasta depois.
