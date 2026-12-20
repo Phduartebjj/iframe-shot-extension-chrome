@@ -18,6 +18,8 @@ Extensão do Chrome/Edge (Manifest V3, TypeScript) que **rola o conteúdo de den
    **Escolher a área com o mouse**: a área embaixo do mouse fica laranja; clique nela. `Esc` cancela.
 4. Não mexa na aba enquanto o número no ícone sobe. No fim abre uma aba com a prévia e o **PDF** (páginas A4) é baixado sozinho. As imagens PNG continuam disponíveis em **Baixar imagens (PNG)**.
 
+**Saiu da aba no meio?** A captura pausa sozinha (o ícone mostra `||`) e continua do mesmo ponto quando você volta para a aba. Isso também vale se você minimizar a janela. Se você fechar a aba ou a página mudar, a extensão salva o que já tinha capturado e marca como "(incompleta)". Dica: arraste a aba para uma janela separada, assim dá para usar o resto do navegador enquanto ela captura.
+
 Dicas: se aparecer conteúdo cortado ou em branco, use a espera "lenta". Vídeo com DRM sai preto (limite do navegador).
 
 ## Desenvolver
@@ -46,4 +48,5 @@ Pontos interessantes:
 - **Limite do Chrome**: `captureVisibleTab` aceita no máximo 2 chamadas por segundo, por isso a espera mínima é 0,6 s.
 - **Último pedaço**: no fim a área rola menos que uma tela; só a parte nova (de baixo) é aproveitada, então não há partes repetidas.
 - **Escala**: a largura do print dividida pela largura da aba dá a escala (zoom do navegador + tela de alta resolução).
+- **Pausa ao sair da aba**: antes e depois de cada print o background confere se a aba ainda está ativa e a janela não está minimizada. Se não estiver, espera (checando a cada 0,5 s), e ao voltar rola de novo até a última posição e recalcula onde a área está.
 - **Imagem gigante**: canvas muito alto falha, então a cada ~15.000 px começa uma imagem nova.

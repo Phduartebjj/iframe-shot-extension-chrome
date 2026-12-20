@@ -225,6 +225,11 @@ if (!window.__iframeShot) {
         restoreFns.push(() => (html.style.scrollBehavior = oldHtml));
       }
 
+      return api.locate();
+    },
+
+    async locate(): Promise<TargetInfo | null> {
+      if (!target) return null;
       const offset = await offsetInTab();
       const vr = visibleRect(target);
       return {

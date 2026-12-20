@@ -48,6 +48,8 @@ export interface ShotApi {
   startPicker(token: string): void;
   stopPicker(): void;
   prepare(token: string, useCandidate: boolean): Promise<TargetInfo | null>;
+  /** Recalcula onde a área está na aba (a janela pode ter mudado de tamanho). */
+  locate(): Promise<TargetInfo | null>;
   scrollTo(y: number): Promise<number>;
   hideFixed(): void;
   restore(): void;

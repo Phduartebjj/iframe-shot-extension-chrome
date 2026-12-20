@@ -123,21 +123,48 @@ async function capture(tabId: number, frameId: number, useCandidate: boolean, op
     useCandidate,
   );
   if (!info) throw new Error('A área escolhida não foi encontrada.');
+  let target: TargetInfo = info;
 
   const scrollTo = (y: number) =>
     callInFrame(tabId, frameId, (v: number) => (window as unknown as { __iframeShot: ShotApi }).__iframeShot.scrollTo(v), y);
-
+  const locate = () =>
+    callInFrame(tabId, frameId, () => (window as unknown as { __iframeShot: ShotApi }).__iframeShot.locate());
   // Largura da aba em pixels CSS, para converter para pixels da imagem.
-  const tabWidth = await callInFrame(tabId, 0, () => window.innerWidth);
+  const getTabWidth = () => callInFrame(tabId, 0, () => window.innerWidth);
+  let tabWidth = await getTabWidth();
+
+  let pos = 0; // posição de rolagem atual: é daqui que a captura continua depois de uma pausa
+
+  /**
+   * Tira um print só quando a aba está visível. Se a pessoa trocou de aba ou
+   * minimizou a janela, pausa; quando ela volta, rola de novo até `pos` e
+   * continua de onde parou.
+   */
+  async function safeGrab() {
+    for (;;) {
+      if (await waitUntilVisible(tabId)) {
+        // Voltou de uma pausa: a pessoa pode ter rolado ou redimensionado a janela.
+        await scrollTo(pos);
+        target = (await locate()) ?? target;
+        tabWidth = await getTabWidth();
+        await sleep(options.delayMs);
+      }
+      const shot = await grab(tab.windowId, target, tabWidth);
+      // Confere de novo: se a aba sumiu durante o print, ele não vale.
+      if (await isVisible(tabId)) return shot;
+      shot.bitmap.close();
+    }
+  }
 
   const pieces: ImageBitmap[] = [];
+  let failure: Error | null = null;
   try {
-    let pos = await scrollTo(0);
+    pos = await scrollTo(0);
     let first = true;
     for (let i = 0; i < MAX_SHOTS; i++) {
       await badge(tabId, String(i + 1));
       await sleep(options.delayMs); // espera desenhar + respeita o limite de 2 prints/s
-      const shot = await grab(tab.windowId, info, tabWidth);
+      const shot = await safeGrab();
 
       pieces.push(shot.bitmap);
       if (first && options.hideFixed) {
@@ -147,15 +174,17 @@ async function capture(tabId: number, frameId: number, useCandidate: boolean, op
       first = false;
 
       // Rola uma "tela" da área para baixo.
-      const next = await scrollTo(pos + info.clientHeight);
+      const step = target.clientHeight;
+      const next = await scrollTo(pos + step);
       const moved = next - pos;
       if (moved <= 0) break; // chegou no fim
 
-      if (moved < info.clientHeight) {
+      if (moved < step) {
         // Último pedaço: a área andou menos que uma tela; só a parte de baixo é nova.
+        pos = next;
         await sleep(options.delayMs);
-        const last = await grab(tab.windowId, info, tabWidth);
-        const keep = Math.round(moved * last.scale);
+        const last = await safeGrab();
+        const keep = Math.min(last.bitmap.height, Math.round(moved * last.scale));
         const cut = await createImageBitmap(last.bitmap, 0, last.bitmap.height - keep, last.bitmap.width, keep);
         last.bitmap.close();
         pieces.push(cut);
@@ -163,18 +192,48 @@ async function capture(tabId: number, frameId: number, useCandidate: boolean, op
       }
       pos = next;
     }
+  } catch (err) {
+    // Aba fechada, página trocada, pausa longa demais...: se já temos pedaços,
+    // salvamos o que deu para capturar em vez de perder tudo.
+    if (!pieces.length) throw err;
+    failure = err as Error;
+    console.warn('[iframe-shot] captura interrompida, salvando o que já foi capturado:', err);
   } finally {
     await callInFrame(tabId, frameId, () => (window as unknown as { __iframeShot: ShotApi }).__iframeShot.restore()).catch(
       () => undefined,
     );
   }
 
-  await badge(tabId, '...');
+  await badge(tabId, '...').catch(() => undefined);
   const images = await stitch(pieces);
   const id = crypto.randomUUID();
-  await saveCapture({ id, createdAt: Date.now(), pageTitle: tab.title ?? '', pageUrl: tab.url ?? '', images });
-  await badge(tabId, 'ok', '#1d8102');
-  await chrome.tabs.create({ url: chrome.runtime.getURL(`result.html?id=${id}`), index: tab.index + 1 });
+  const title = (tab.title ?? '') + (failure ? ' (incompleta)' : '');
+  await saveCapture({ id, createdAt: Date.now(), pageTitle: title, pageUrl: tab.url ?? '', images });
+  await badge(tabId, failure ? '!' : 'ok', failure ? '#d13212' : '#1d8102').catch(() => undefined);
+  await chrome.tabs.create({ url: chrome.runtime.getURL(`result.html?id=${id}`), windowId: tab.windowId });
+}
+
+/** A aba está na frente da janela, e a janela não está minimizada? */
+async function isVisible(tabId: number): Promise<boolean> {
+  const tab = await chrome.tabs.get(tabId); // dá erro se a aba foi fechada
+  if (!tab.active) return false;
+  const win = await chrome.windows.get(tab.windowId);
+  return win.state !== 'minimized';
+}
+
+/** Máximo de tempo pausado antes de desistir e salvar o que tem. */
+const MAX_PAUSE_MS = 30 * 60 * 1000;
+
+/** Espera a aba voltar a ficar visível. Retorna true se precisou pausar. */
+async function waitUntilVisible(tabId: number): Promise<boolean> {
+  if (await isVisible(tabId)) return false;
+  await badge(tabId, '||', '#545b64');
+  const start = Date.now();
+  while (!(await isVisible(tabId))) {
+    if (Date.now() - start > MAX_PAUSE_MS) throw new Error('A captura ficou pausada por mais de 30 minutos.');
+    await sleep(500); // as chamadas à API a cada 0,5 s também mantêm o service worker vivo
+  }
+  return true;
 }
 
 /** Tira um print da aba visível e recorta só a área escolhida. */
