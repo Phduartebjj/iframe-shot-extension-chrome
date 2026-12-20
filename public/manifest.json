@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Iframe Shot",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Rola o conteúdo de dentro de um iframe (ou qualquer área com rolagem) e junta os prints numa imagem.",
   "action": {
     "default_popup": "popup.html",

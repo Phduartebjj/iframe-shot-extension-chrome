@@ -6,21 +6,29 @@ const A4_W = 595.28; // largura A4 em pontos (1 pt = 1/72 pol.)
 const A4_H = 841.89;
 const MARGIN = 20;
 
-/** Fatia as imagens (que estão uma embaixo da outra) em pedaços do tamanho de uma página. */
-async function sliceIntoPages(images: Blob[]): Promise<HTMLCanvasElement[]> {
+/**
+ * Prepara o fatiamento das imagens (que estão uma embaixo da outra) em pedaços
+ * do tamanho de uma página. Usa UM canvas só, reaproveitado página a página:
+ * criar um canvas por página (como na 1.4) estoura o limite de memória de
+ * canvas do Chrome em capturas longas, e aí as páginas saem pretas.
+ */
+async function pageSlicer(images: Blob[]) {
   const bitmaps = await Promise.all(images.map((b) => createImageBitmap(b)));
   const width = Math.max(...bitmaps.map((b) => b.width));
   const totalHeight = bitmaps.reduce((s, b) => s + b.height, 0);
   // Quantos pixels da captura cabem na altura útil de uma página.
   const pxPerPage = Math.floor(width * ((A4_H - 2 * MARGIN) / (A4_W - 2 * MARGIN)));
+  const count = Math.ceil(totalHeight / pxPerPage);
+  const canvas = document.createElement('canvas');
 
-  const pages: HTMLCanvasElement[] = [];
-  for (let top = 0; top < totalHeight; top += pxPerPage) {
+  /** Desenha a página `index` no canvas e devolve o canvas pronto. */
+  function draw(index: number): HTMLCanvasElement {
+    const top = index * pxPerPage;
     const h = Math.min(pxPerPage, totalHeight - top);
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
+    canvas.width = width; // mudar o tamanho também limpa o canvas
     canvas.height = h;
-    const ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('O navegador não conseguiu criar o canvas.');
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, width, h);
     // Uma fatia pode pegar o fim de uma imagem e o começo da próxima.
@@ -34,10 +42,17 @@ async function sliceIntoPages(images: Blob[]): Promise<HTMLCanvasElement[]> {
       }
       imgTop = imgBottom;
     }
-    pages.push(canvas);
+    // Conferência: se o Chrome ficou sem memória de canvas, ele "finge" que
+    // desenhou e o canvas fica vazio (vira uma página preta no JPEG). O fundo
+    // branco garante que um canvas que funcionou nunca é transparente.
+    const lost = (ctx as CanvasRenderingContext2D & { isContextLost?: () => boolean }).isContextLost?.();
+    if (lost || ctx.getImageData(0, 0, 1, 1).data[3] === 0) {
+      throw new Error('Sem memória para gerar o PDF. Feche as outras abas de resultado e clique em "Tentar de novo".');
+    }
+    return canvas;
   }
-  bitmaps.forEach((b) => b.close());
-  return pages;
+
+  return { count, draw, close: () => bitmaps.forEach((b) => b.close()) };
 }
 
 function toJpeg(canvas: HTMLCanvasElement): Promise<Uint8Array> {
@@ -52,7 +67,19 @@ function toJpeg(canvas: HTMLCanvasElement): Promise<Uint8Array> {
 
 /** Monta o arquivo PDF a partir das imagens da captura. */
 export async function buildPdf(images: Blob[], onProgress?: (done: number, total: number) => void): Promise<Blob> {
-  const pages = await sliceIntoPages(images);
+  const slicer = await pageSlicer(images);
+  try {
+    return await writePdf(slicer, onProgress);
+  } finally {
+    slicer.close();
+  }
+}
+
+async function writePdf(
+  slicer: Awaited<ReturnType<typeof pageSlicer>>,
+  onProgress?: (done: number, total: number) => void,
+): Promise<Blob> {
+  const pageCount = slicer.count;
   const enc = new TextEncoder();
   const parts: Uint8Array[] = [];
   const offsets: number[] = []; // posição (em bytes) de cada objeto, para a tabela xref
@@ -74,17 +101,20 @@ export async function buildPdf(images: Blob[], onProgress?: (done: number, total
   startObj(1);
   write('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
   startObj(2);
-  const kids = pages.map((_, i) => `${pageObj(i)} 0 R`).join(' ');
-  write(`<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>\nendobj\n`);
+  const kids = Array.from({ length: pageCount }, (_, i) => `${pageObj(i)} 0 R`).join(' ');
+  write(`<< /Type /Pages /Kids [${kids}] /Count ${pageCount} >>\nendobj\n`);
 
-  for (let i = 0; i < pages.length; i++) {
-    const canvas = pages[i];
+  for (let i = 0; i < pageCount; i++) {
+    const canvas = slicer.draw(i);
     const jpeg = await toJpeg(canvas);
+    // Lê as medidas agora: na próxima volta o mesmo canvas é redesenhado.
+    const canvasW = canvas.width;
+    const canvasH = canvas.height;
     const [p, content, img] = [pageObj(i), pageObj(i) + 1, pageObj(i) + 2];
 
     // Tamanho da imagem na página, mantendo a proporção.
     const w = A4_W - 2 * MARGIN;
-    const h = (canvas.height * w) / canvas.width;
+    const h = (canvasH * w) / canvasW;
     const y = A4_H - MARGIN - h; // no PDF o eixo Y começa embaixo
 
     startObj(p);
@@ -97,15 +127,15 @@ export async function buildPdf(images: Blob[], onProgress?: (done: number, total
     write(`<< /Length ${ops.length} >>\nstream\n${ops}\nendstream\nendobj\n`);
     startObj(img);
     write(
-      `<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} ` +
+      `<< /Type /XObject /Subtype /Image /Width ${canvasW} /Height ${canvasH} ` +
         `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`,
     );
     write(jpeg);
     write('\nendstream\nendobj\n');
-    onProgress?.(i + 1, pages.length);
+    onProgress?.(i + 1, pageCount);
   }
 
-  const total = pageObj(pages.length);
+  const total = pageObj(pageCount);
   const xref = size;
   write(`xref\n0 ${total}\n0000000000 65535 f \n`);
   for (let n = 1; n < total; n++) write(`${String(offsets[n]).padStart(10, '0')} 00000 n \n`);

@@ -54,6 +54,12 @@ Durante a captura:
 
 ## Histórico de versões
 
+### 1.5.0
+**Corrigido**
+- Em capturas longas, ou depois de várias capturas seguidas, o PDF podia sair com as páginas **pretas** (só a primeira página aparecia). O PDF agora é montado com um único canvas reaproveitado página a página, em vez de um canvas por página, o que estourava a memória de canvas do Chrome.
+- Se mesmo assim faltar memória, a extensão avisa e mostra o botão **Tentar de novo**, em vez de entregar um PDF preto.
+- A junção das imagens também confere se o desenho funcionou.
+
 ### 1.4.0
 **Corrigido**
 - Ao atingir o limite de 300 prints, o PDF agora é marcado como "(incompleta)" em vez de parecer completo.
@@ -101,7 +107,7 @@ Depois carregue a pasta `dist/` em `chrome://extensions`.
 | --- | --- |
 | `src/background.ts` | Service worker. Injeta o content script em **todos os frames**, rola a área, chama `chrome.tabs.captureVisibleTab`, recorta e cola os pedaços num `OffscreenCanvas`. |
 | `src/content.ts` | Roda dentro de cada frame. Acha a área rolável, rola, esconde cabeçalhos fixos e descobre a posição do iframe na aba. |
-| `src/pdf.ts` | Gera o PDF sem biblioteca: fatia a captura em páginas A4, converte cada fatia em JPEG e escreve os objetos do PDF à mão (filtro `DCTDecode`). |
+| `src/pdf.ts` | Gera o PDF sem biblioteca: fatia a captura em páginas A4 (reaproveitando um único canvas), converte cada fatia em JPEG e escreve os objetos do PDF à mão (filtro `DCTDecode`). |
 | `src/storage.ts` | Guarda as imagens no IndexedDB (últimas 5 capturas). |
 | `src/popup.ts` / `src/result.ts` | Popup com as opções e página de resultado com download. |
 

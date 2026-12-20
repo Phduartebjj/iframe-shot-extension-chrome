@@ -331,6 +331,11 @@ async function stitch(pieces: ImageBitmap[]): Promise<Blob[]> {
       y += p.height;
       p.close();
     }
+    // Se o Chrome ficou sem memória de canvas, o desenho some sem erro: confere
+    // um pixel (os prints são opacos, então transparente = falhou).
+    if (ctx.getImageData(0, 0, 1, 1).data[3] === 0) {
+      throw new Error('Sem memória para juntar as imagens. Feche as abas de resultado antigas e tente de novo.');
+    }
     blobs.push(await canvas.convertToBlob({ type: 'image/png' }));
   }
   return blobs;
