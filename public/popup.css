@@ -1,0 +1,9 @@
+body { font: 14px system-ui, sans-serif; width: 260px; margin: 0; padding: 12px; color: #232f3e; }
+h1 { font-size: 16px; margin: 0 0 10px; }
+button { display: block; width: 100%; padding: 8px; margin-bottom: 8px; border: 1px solid #879196; border-radius: 6px; background: #fff; cursor: pointer; font: inherit; }
+button.primary { background: #ff9900; border-color: #ec7211; font-weight: 600; }
+button:hover { filter: brightness(0.95); }
+label { display: block; margin: 6px 0; }
+select { margin-left: 4px; }
+#msg { min-height: 1em; margin: 8px 0 0; color: #d13212; }
+#msg.ok { color: #1d8102; }

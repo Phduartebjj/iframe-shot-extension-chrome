@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <h1>Iframe Shot</h1>
+  <button id="auto" class="primary">Capturar área com rolagem</button>
+  <button id="pick">Escolher a área com o mouse</button>
+  <label><input type="checkbox" id="hideFixed" checked /> Esconder cabeçalhos fixos</label>
+  <label>Espera entre prints
+    <select id="delay">
+      <option value="600">rápida (0,6 s)</option>
+      <option value="1000" selected>normal (1 s)</option>
+      <option value="2000">lenta (2 s)</option>
+    </select>
+  </label>
+  <p id="msg"></p>
+  <script src="popup.js"></script>
+</body>
+</html>
