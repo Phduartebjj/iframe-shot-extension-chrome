@@ -8,6 +8,10 @@ Muitas plataformas de curso, como o Canvas, mostram as aulas dentro de um *ifram
 
 Eu criei a Iframe Shot para salvar esse conteúdo e estudar com calma: revisar, fazer anotações e ler offline. Ela entra no iframe (mesmo que ele seja de outro domínio), rola por dentro, tira um print de cada parte e monta um PDF em páginas A4.
 
+### Por que PDF?
+
+O resultado sai em **PDF** de propósito: é o formato que dá para usar como **fonte no [NotebookLM](https://notebooklm.google.com)** (e em outras ferramentas de IA de estudo). Com o PDF do conteúdo lá, dá para pedir resumos, tirar dúvidas sobre o material e gerar perguntas de revisão. Também fica fácil de ler offline, imprimir ou anotar.
+
 > Use para o seu estudo pessoal. Respeite os direitos autorais e os termos de uso do conteúdo que você captura.
 
 ## Exemplo de caso de uso: AWS Academy
