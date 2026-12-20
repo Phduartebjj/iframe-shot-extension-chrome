@@ -25,6 +25,8 @@ export interface TargetInfo {
   /** Altura visível da área, em pixels CSS do próprio frame. */
   clientHeight: number;
   scrollHeight: number;
+  /** Posição de rolagem atual da área. */
+  scrollTop: number;
 }
 
 export interface CaptureOptions {

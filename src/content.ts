@@ -20,6 +20,37 @@ if (!window.__iframeShot) {
   let token = ''; // senha da captura atual (ignora mensagens de outros sites)
   const restoreFns: Array<() => void> = [];
 
+  // ---------------------------------------------------------------------------
+  // Shadow DOM: alguns sites colocam partes da página dentro de "componentes"
+  // (shadow roots) que querySelectorAll não enxerga. chrome.dom.openOrClosedShadowRoot
+  // deixa a extensão entrar até nos fechados.
+  // ---------------------------------------------------------------------------
+  function shadowOf(el: Element): ShadowRoot | null {
+    try {
+      return (chrome.dom?.openOrClosedShadowRoot?.(el as HTMLElement) as ShadowRoot | null) ?? el.shadowRoot;
+    } catch {
+      return el.shadowRoot;
+    }
+  }
+
+  /** Todos os elementos da página, inclusive os de dentro de shadow roots. */
+  function allElements(root: Document | ShadowRoot = document): Element[] {
+    const out: Element[] = [];
+    root.querySelectorAll('*').forEach((el) => {
+      out.push(el);
+      const sr = shadowOf(el);
+      if (sr) out.push(...allElements(sr));
+    });
+    return out;
+  }
+
+  /** Pai do elemento, atravessando a fronteira do shadow DOM. */
+  function parentOf(el: Element): Element | null {
+    if (el.parentElement) return el.parentElement;
+    const root = el.getRootNode();
+    return root instanceof ShadowRoot ? root.host : null;
+  }
+
   /** O elemento rola de verdade na vertical? */
   function isScrollable(el: Element): boolean {
     if (el.scrollHeight <= el.clientHeight + 10) return false;
@@ -50,7 +81,7 @@ if (!window.__iframeShot) {
   function findBest(): { el: Element; score: number } | null {
     const all: Element[] = [];
     if (document.scrollingElement) all.push(document.scrollingElement);
-    document.querySelectorAll('body *').forEach((el) => all.push(el));
+    all.push(...allElements().filter((el) => el !== document.documentElement && el !== document.body));
 
     let best: { el: Element; score: number } | null = null;
     for (const el of all) {
@@ -66,11 +97,17 @@ if (!window.__iframeShot) {
     return best;
   }
 
+  /** `outer` contém `inner`, mesmo que `inner` esteja dentro de um shadow root? */
+  function containsDeep(outer: Element, inner: Element): boolean {
+    for (let el: Element | null = inner; el; el = parentOf(el)) if (el === outer) return true;
+    return false;
+  }
+
   /** Sobe a partir do elemento clicado até achar algo que rola. */
   function scrollableAncestor(el: Element | null): Element | null {
     while (el && el !== document.documentElement) {
       if (isScrollable(el)) return el;
-      el = el.parentElement;
+      el = parentOf(el);
     }
     const root = document.scrollingElement;
     return root && isScrollable(root) ? root : null;
@@ -108,7 +145,9 @@ if (!window.__iframeShot) {
     }
 
     if (data.type === MSG_REQ) {
-      const frames = Array.from(document.querySelectorAll('iframe, frame')) as HTMLIFrameElement[];
+      const frames = allElements().filter(
+        (el) => el.tagName === 'IFRAME' || el.tagName === 'FRAME',
+      ) as HTMLIFrameElement[];
       const frameEl = frames.find((f) => f.contentWindow === e.source);
       if (!frameEl) return;
       const r = frameEl.getBoundingClientRect();
@@ -130,7 +169,8 @@ if (!window.__iframeShot) {
   let hovered: Element | null = null;
 
   function onMove(e: MouseEvent) {
-    const el = scrollableAncestor(e.target as Element);
+    // composedPath()[0] é o elemento real, mesmo dentro de shadow DOM.
+    const el = scrollableAncestor((e.composedPath()[0] as Element) ?? (e.target as Element));
     hovered = el;
     if (!overlay) return;
     if (!el) {
@@ -236,6 +276,7 @@ if (!window.__iframeShot) {
         rectInTab: { x: vr.x + offset.x, y: vr.y + offset.y, width: vr.width, height: vr.height },
         clientHeight: vr.height,
         scrollHeight: target.scrollHeight,
+        scrollTop: target.scrollTop,
       };
     },
 
@@ -250,9 +291,10 @@ if (!window.__iframeShot) {
     hideFixed() {
       if (!target) return;
       const area = target.getBoundingClientRect();
-      document.querySelectorAll('body *').forEach((node) => {
+      allElements().forEach((node) => {
         const el = node as HTMLElement;
-        if (el === target || el.contains(target)) return;
+        if (el === document.documentElement || el === document.body) return;
+        if (el === target || containsDeep(el, target!)) return;
         const pos = getComputedStyle(el).position;
         if (pos !== 'fixed' && pos !== 'sticky') return;
         const r = el.getBoundingClientRect();

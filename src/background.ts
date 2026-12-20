@@ -138,23 +138,37 @@ async function capture(tabId: number, frameId: number, useCandidate: boolean, op
   let pos = 0; // posição de rolagem atual: é daqui que a captura continua depois de uma pausa
 
   /**
-   * Tira um print só quando a aba está visível. Se a pessoa trocou de aba ou
-   * minimizou a janela, pausa; quando ela volta, rola de novo até `pos` e
-   * continua de onde parou.
+   * Tira um print "confiável" da área na posição `pos`:
+   * - se a aba não está visível (trocou de aba, minimizou), pausa até ela voltar;
+   * - antes do print, confere se a rolagem ainda está em `pos` (a pessoa pode ter
+   *   rolado) e recalcula onde a área está (janela redimensionada, zoom);
+   * - depois do print, confere de novo; se algo mudou no meio, descarta e repete.
    */
   async function safeGrab() {
+    let retries = 0;
     for (;;) {
-      if (await waitUntilVisible(tabId)) {
-        // Voltou de uma pausa: a pessoa pode ter rolado ou redimensionado a janela.
+      if (await waitUntilVisible(tabId)) await sleep(options.delayMs);
+
+      const before = await locate();
+      if (!before) throw new Error('A área sumiu da página.');
+      if (Math.abs(before.scrollTop - pos) > 1) {
+        // Alguém mexeu na rolagem: volta para onde a captura estava.
         await scrollTo(pos);
-        target = (await locate()) ?? target;
-        tabWidth = await getTabWidth();
         await sleep(options.delayMs);
+        continue;
       }
+      target = before;
+      tabWidth = await getTabWidth();
+
       const shot = await grab(tab.windowId, target, tabWidth);
-      // Confere de novo: se a aba sumiu durante o print, ele não vale.
-      if (await isVisible(tabId)) return shot;
+
+      const after = await locate();
+      const stable =
+        (await isVisible(tabId)) && after !== null && sameSpot(before, after) && (await getTabWidth()) === tabWidth;
+      // Se a página não para de mexer (animação), depois de 10 tentativas aceita o print.
+      if (stable || ++retries > 10) return shot;
       shot.bitmap.close();
+      await sleep(options.delayMs);
     }
   }
 
@@ -163,6 +177,7 @@ async function capture(tabId: number, frameId: number, useCandidate: boolean, op
   try {
     pos = await scrollTo(0);
     let first = true;
+    let finished = false;
     for (let i = 0; i < MAX_SHOTS; i++) {
       await badge(tabId, String(i + 1));
       await sleep(options.delayMs); // espera desenhar + respeita o limite de 2 prints/s
@@ -179,7 +194,10 @@ async function capture(tabId: number, frameId: number, useCandidate: boolean, op
       const step = target.clientHeight;
       const next = await scrollTo(pos + step);
       const moved = next - pos;
-      if (moved <= 0) break; // chegou no fim
+      if (moved <= 0) {
+        finished = true; // chegou no fim
+        break;
+      }
 
       if (moved < step) {
         // Último pedaço: a área andou menos que uma tela; só a parte de baixo é nova.
@@ -190,10 +208,12 @@ async function capture(tabId: number, frameId: number, useCandidate: boolean, op
         const cut = await createImageBitmap(last.bitmap, 0, last.bitmap.height - keep, last.bitmap.width, keep);
         last.bitmap.close();
         pieces.push(cut);
+        finished = true;
         break;
       }
       pos = next;
     }
+    if (!finished) throw new Error(`Parou no limite de ${MAX_SHOTS} prints; o conteúdo continua depois disso.`);
   } catch (err) {
     // Aba fechada, página trocada, pausa longa demais...: se já temos pedaços,
     // salvamos o que deu para capturar em vez de perder tudo.
@@ -213,6 +233,19 @@ async function capture(tabId: number, frameId: number, useCandidate: boolean, op
   await saveCapture({ id, createdAt: Date.now(), pageTitle: title, pageUrl: tab.url ?? '', images });
   await badge(tabId, failure ? '!' : 'ok', failure ? '#d13212' : '#1d8102').catch(() => undefined);
   await chrome.tabs.create({ url: chrome.runtime.getURL(`result.html?id=${id}`), windowId: tab.windowId });
+}
+
+/** A área está no mesmo lugar e na mesma rolagem? (tolerância de 1 px) */
+function sameSpot(a: TargetInfo, b: TargetInfo): boolean {
+  const r1 = a.rectInTab;
+  const r2 = b.rectInTab;
+  return (
+    Math.abs(a.scrollTop - b.scrollTop) <= 1 &&
+    Math.abs(r1.x - r2.x) <= 1 &&
+    Math.abs(r1.y - r2.y) <= 1 &&
+    Math.abs(r1.width - r2.width) <= 1 &&
+    Math.abs(r1.height - r2.height) <= 1
+  );
 }
 
 /** A aba está na frente da janela, e a janela não está minimizada? */

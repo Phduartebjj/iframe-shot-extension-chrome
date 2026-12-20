@@ -74,7 +74,12 @@ async function main() {
     pdfBtn.textContent = 'Baixar PDF de novo';
     pdfBtn.disabled = false;
     pdfBtn.addEventListener('click', downloadPdf);
-    downloadPdf();
+    // Baixa sozinho só na primeira vez; ao recarregar a página, só pelo botão.
+    const key = `pdf-baixado:${capture.id}`;
+    if (!(await chrome.storage.local.get(key))[key]) {
+      await chrome.storage.local.set({ [key]: true });
+      downloadPdf();
+    }
   } catch (err) {
     console.error(err);
     pdfBtn.textContent = 'Erro ao gerar PDF';
