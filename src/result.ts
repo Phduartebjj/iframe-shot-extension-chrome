@@ -1,5 +1,6 @@
 // Página de resultado: mostra as imagens e oferece download.
 import { loadCapture } from './storage';
+import { buildPdf } from './pdf';
 
 function fileBase(title: string): string {
   const clean = title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '');
@@ -54,6 +55,30 @@ async function main() {
     }
   });
 
+  // PDF único com tudo: é gerado e baixado assim que a página abre.
+  const pdfBtn = document.getElementById('pdf') as HTMLButtonElement;
+  let pdfUrl = '';
+  const downloadPdf = () => {
+    const a = document.createElement('a');
+    a.href = pdfUrl;
+    a.download = `${base}.pdf`;
+    a.click();
+  };
+  pdfBtn.disabled = true;
+  pdfBtn.textContent = 'Gerando PDF...';
+  try {
+    const pdf = await buildPdf(capture.images, (done, total) => {
+      pdfBtn.textContent = `Gerando PDF... ${done}/${total}`;
+    });
+    pdfUrl = URL.createObjectURL(pdf);
+    pdfBtn.textContent = 'Baixar PDF de novo';
+    pdfBtn.disabled = false;
+    pdfBtn.addEventListener('click', downloadPdf);
+    downloadPdf();
+  } catch (err) {
+    console.error(err);
+    pdfBtn.textContent = 'Erro ao gerar PDF';
+  }
 }
 
 main();

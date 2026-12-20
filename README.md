@@ -16,7 +16,7 @@ Extensão do Chrome/Edge (Manifest V3, TypeScript) que **rola o conteúdo de den
 2. Clique no ícone da extensão (ou `Alt+Shift+S`).
 3. **Capturar área com rolagem**: acha sozinha a maior área rolável (de qualquer iframe).
    **Escolher a área com o mouse**: a área embaixo do mouse fica laranja; clique nela. `Esc` cancela.
-4. Não mexa na aba enquanto o número no ícone sobe. No fim abre uma aba com as imagens e o botão **Baixar**.
+4. Não mexa na aba enquanto o número no ícone sobe. No fim abre uma aba com a prévia e o **PDF** (páginas A4) é baixado sozinho. As imagens PNG continuam disponíveis em **Baixar imagens (PNG)**.
 
 Dicas: se aparecer conteúdo cortado ou em branco, use a espera "lenta". Vídeo com DRM sai preto (limite do navegador).
 
@@ -36,6 +36,7 @@ Depois de mudar o código: `npm run build` e clique em ↻ na extensão em `chro
 | `src/background.ts` | Service worker. Injeta o content script em **todos os frames**, rola a área, chama `chrome.tabs.captureVisibleTab`, recorta e cola os pedaços num `OffscreenCanvas`. |
 | `src/content.ts` | Roda dentro de cada frame. Acha a área rolável, rola, esconde cabeçalhos fixos e descobre a posição do iframe na aba. |
 | `src/storage.ts` | Guarda as imagens no IndexedDB (últimas 5 capturas). |
+| `src/pdf.ts` | Gera o PDF sem biblioteca: fatia a captura em páginas A4, converte cada fatia em JPEG e escreve os objetos do PDF à mão (filtro `DCTDecode`). |
 | `src/popup.ts` / `src/result.ts` | Popup com as opções e a página de resultado com download. |
 
 Pontos interessantes:
