@@ -20,6 +20,8 @@ Extensão do Chrome/Edge (Manifest V3, TypeScript) que **rola o conteúdo de den
 
 **Saiu da aba no meio?** A captura pausa sozinha (o ícone mostra `||`) e continua do mesmo ponto quando você volta para a aba. Isso também vale se você minimizar a janela. Se você fechar a aba ou a página mudar, a extensão salva o que já tinha capturado e marca como "(incompleta)". Dica: arraste a aba para uma janela separada, assim dá para usar o resto do navegador enquanto ela captura.
 
+**Várias janelas:** dá para capturar em mais de uma janela ao mesmo tempo (uma captura por aba). Como o limite de 2 prints por segundo vale para a extensão inteira, cada captura fica mais lenta enquanto as duas rodam juntas.
+
 Dicas: se aparecer conteúdo cortado ou em branco, use a espera "lenta". Vídeo com DRM sai preto (limite do navegador).
 
 ## Desenvolver

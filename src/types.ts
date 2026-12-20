@@ -36,8 +36,8 @@ export interface CaptureOptions {
 
 /** Mensagens que o popup e o content script mandam para o background. */
 export type BgMessage =
-  | { type: 'start-auto'; options: CaptureOptions }
-  | { type: 'start-pick'; options: CaptureOptions }
+  | { type: 'start-auto'; tabId: number; options: CaptureOptions }
+  | { type: 'start-pick'; tabId: number; options: CaptureOptions }
   | { type: 'picked'; token: string }
   | { type: 'pick-cancelled'; token: string };
 

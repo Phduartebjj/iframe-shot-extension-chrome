@@ -22,7 +22,13 @@ function readOptions(): CaptureOptions {
 async function send(type: 'start-auto' | 'start-pick') {
   const options = readOptions();
   await chrome.storage.local.set({ options });
-  const res = await chrome.runtime.sendMessage({ type, options } satisfies BgMessage);
+  // A aba ativa DESTA janela (a do popup), mesmo com várias janelas abertas.
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) {
+    msg.textContent = 'Nenhuma aba ativa.';
+    return;
+  }
+  const res = await chrome.runtime.sendMessage({ type, tabId: tab.id, options } satisfies BgMessage);
   if (!res?.ok) {
     msg.className = '';
     msg.textContent = res?.error ?? 'Algo deu errado.';

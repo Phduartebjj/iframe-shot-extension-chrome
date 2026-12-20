@@ -12,9 +12,10 @@ const MAX_IMAGE_HEIGHT = 15000;
 /** Limite de segurança de prints por captura. */
 const MAX_SHOTS = 300;
 
-let busy = false;
-/** Captura no modo "escolher área" esperando o clique. */
-let pendingPick: { tabId: number; token: string; options: CaptureOptions } | null = null;
+/** Abas com captura em andamento (uma captura por aba; várias janelas ao mesmo tempo podem). */
+const busyTabs = new Set<number>();
+/** Capturas no modo "escolher área" esperando o clique, indexadas pelo token. */
+const pendingPicks = new Map<string, { tabId: number; options: CaptureOptions }>();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -86,7 +87,8 @@ async function startAuto(tabId: number, options: CaptureOptions) {
 async function startPick(tabId: number, options: CaptureOptions) {
   await inject(tabId);
   const token = crypto.randomUUID();
-  pendingPick = { tabId, token, options };
+  for (const [t, p] of pendingPicks) if (p.tabId === tabId) pendingPicks.delete(t);
+  pendingPicks.set(token, { tabId, options });
   await callInAllFrames(
     tabId,
     (t: string) => (window as unknown as { __iframeShot: ShotApi }).__iframeShot.startPicker(t),
@@ -236,9 +238,28 @@ async function waitUntilVisible(tabId: number): Promise<boolean> {
   return true;
 }
 
+// O limite de 2 prints por segundo vale para a extensão inteira, não por aba.
+// Com duas janelas capturando ao mesmo tempo, os prints entram numa fila e
+// saem com pelo menos 550 ms de intervalo entre eles.
+let captureQueue: Promise<unknown> = Promise.resolve();
+let lastCaptureAt = 0;
+function throttledCapture(windowId: number): Promise<string> {
+  const job = captureQueue.then(async () => {
+    const wait = lastCaptureAt + 550 - Date.now();
+    if (wait > 0) await sleep(wait);
+    try {
+      return await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
+    } finally {
+      lastCaptureAt = Date.now();
+    }
+  });
+  captureQueue = job.catch(() => undefined);
+  return job;
+}
+
 /** Tira um print da aba visível e recorta só a área escolhida. */
 async function grab(windowId: number, info: TargetInfo, tabWidth: number) {
-  const dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
+  const dataUrl = await throttledCapture(windowId);
   const full = await createImageBitmap(await (await fetch(dataUrl)).blob());
   // scale = pixels da imagem por pixel CSS (zoom do navegador + tela de alta resolução).
   const scale = full.width / tabWidth;
@@ -285,49 +306,46 @@ async function stitch(pieces: ImageBitmap[]): Promise<Blob[]> {
 // ---------------------------------------------------------------------------
 // Mensagens do popup e do content script
 // ---------------------------------------------------------------------------
-async function run(tabId: number, job: () => Promise<void>) {
-  if (busy) throw new Error('Já existe uma captura em andamento.');
-  busy = true;
-  try {
-    await job();
-  } catch (err) {
-    await badge(tabId, 'erro', '#d13212');
-    console.error('[iframe-shot]', err);
-    throw err;
-  } finally {
-    busy = false;
-  }
+/**
+ * Começa um trabalho na aba sem esperar ele terminar (o popup fecha sozinho).
+ * Se a aba já está capturando, dá erro na hora para o popup mostrar.
+ */
+function startJob(tabId: number, job: () => Promise<void>) {
+  if (busyTabs.has(tabId)) throw new Error('Esta aba já está capturando.');
+  busyTabs.add(tabId);
+  job()
+    .catch(async (err) => {
+      console.error('[iframe-shot]', err);
+      await badge(tabId, 'erro', '#d13212').catch(() => undefined);
+    })
+    .finally(() => busyTabs.delete(tabId));
 }
 
 chrome.runtime.onMessage.addListener((msg: BgMessage, sender, sendResponse) => {
   (async () => {
     if (msg.type === 'start-auto' || msg.type === 'start-pick') {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab?.id) throw new Error('Nenhuma aba ativa.');
-      const tabId = tab.id;
+      const tabId = msg.tabId;
+      if (busyTabs.has(tabId)) throw new Error('Esta aba já está capturando.');
       await chrome.action.setBadgeText({ tabId, text: '' });
-      if (msg.type === 'start-auto') {
-        // Não espera terminar: o popup fecha sozinho.
-        run(tabId, () => startAuto(tabId, msg.options)).catch(() => undefined);
-      } else {
-        await startPick(tabId, msg.options);
-      }
+      if (msg.type === 'start-auto') startJob(tabId, () => startAuto(tabId, msg.options));
+      else await startPick(tabId, msg.options);
       return;
     }
 
-    if (msg.type === 'picked' && pendingPick && msg.token === pendingPick.token && sender.tab?.id === pendingPick.tabId) {
-      const { tabId, options } = pendingPick;
-      pendingPick = null;
-      await stopAllPickers(tabId);
-      run(tabId, () => capture(tabId, sender.frameId ?? 0, false, options)).catch(() => undefined);
+    const pick = pendingPicks.get(msg.token);
+    if (!pick) return;
+
+    if (msg.type === 'picked' && sender.tab?.id === pick.tabId) {
+      pendingPicks.delete(msg.token);
+      await stopAllPickers(pick.tabId);
+      startJob(pick.tabId, () => capture(pick.tabId, sender.frameId ?? 0, false, pick.options));
       return;
     }
 
-    if (msg.type === 'pick-cancelled' && pendingPick && msg.token === pendingPick.token) {
-      const { tabId } = pendingPick;
-      pendingPick = null;
-      await stopAllPickers(tabId);
-      await chrome.action.setBadgeText({ tabId, text: '' });
+    if (msg.type === 'pick-cancelled') {
+      pendingPicks.delete(msg.token);
+      await stopAllPickers(pick.tabId);
+      await chrome.action.setBadgeText({ tabId: pick.tabId, text: '' });
     }
   })()
     .then(() => sendResponse({ ok: true }))
